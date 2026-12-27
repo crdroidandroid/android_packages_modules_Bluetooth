@@ -1588,6 +1588,13 @@ bool L2CA_SetChnlFlushability(uint16_t cid, bool is_flushable) {
  *
  ******************************************************************************/
 uint16_t L2CA_FlushChannel(uint16_t lcid, uint16_t num_to_flush) {
+  /* HCI commands and ACL data travel in separate queues, so the flush can reach the controller after
+   * the AVDTP SUSPEND that the host sends next. Some controllers then drop the SUSPEND too, although
+   * it is not flushable: the peer never answers and A2DP is closed after 15 s. Devices with such a
+   * controller turn the flush off; the packets already in the controller are then played. */
+  static const bool enhanced_flush_enabled =
+          bluetooth::os::GetSystemPropertyBool("bluetooth.l2cap.enhanced_flush.enabled", true);
+
   tL2C_CCB* p_ccb;
   uint16_t num_left = 0, num_flushed1 = 0, num_flushed2 = 0;
 
@@ -1615,7 +1622,8 @@ uint16_t L2CA_FlushChannel(uint16_t lcid, uint16_t num_to_flush) {
     if (p_lcb->transport != BT_TRANSPORT_LE && num_to_flush != L2CAP_FLUSH_CHANS_GET) {
       /* If the controller supports enhanced flush, flush the data queued at the
        * controller */
-      if (bluetooth::shim::GetController()->SupportsNonFlushablePb() &&
+      if (enhanced_flush_enabled &&
+          bluetooth::shim::GetController()->SupportsNonFlushablePb() &&
           (get_btm_client_interface().sco.BTM_GetNumScoLinks() == 0)) {
         /* The only packet type defined - 0 - Automatically-Flushable Only */
         l2c_acl_flush(p_lcb->Handle());
